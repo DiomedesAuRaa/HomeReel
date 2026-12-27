@@ -1,0 +1,19 @@
+name: macOS checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install authoring tools
+        run: brew install ffmpeg python
+      - name: Set up pinned authoring packages
+        run: bash scripts/setup-authoring.sh
+      - name: Run core checks
+        run: swift run discstudio-checks
+      - name: Build and validate the app
+        run: bash scripts/build-app.sh
+      - name: Check package and installer behavior
+        run: python3 scripts/test-packaging.py
