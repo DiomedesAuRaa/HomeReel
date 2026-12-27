@@ -15,6 +15,18 @@ LEGACY_BACKUP="$DIST/.Home Video Studio.app.previous.$$"
 
 fail() { printf 'Build error: %s\n' "$*" >&2; exit 1; }
 
+VERSION="${HOMEREEL_VERSION:-0.17.0}"
+BUILD="${HOMEREEL_BUNDLE_BUILD:-${BUNDLE_BUILD:-17}}"
+[[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || fail "Invalid HOMEREEL_VERSION: $VERSION"
+[[ "$BUILD" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || fail "Invalid bundle build: $BUILD"
+BUNDLE_RUNTIME="${HOMEREEL_BUNDLE_RUNTIME:-0}"
+RUNTIME=".tools/runtime"
+if [ "$BUNDLE_RUNTIME" = 1 ]; then
+    for tool in python3 ffmpeg ffprobe; do
+        [ -x "$RUNTIME/bin/$tool" ] || fail "Missing bundled runtime executable: $RUNTIME/bin/$tool"
+    done
+fi
+
 restore_previous() {
     if [ -d "$BACKUP" ] && [ ! -e "$APP" ]; then
         mv "$BACKUP" "$APP" || true
@@ -101,13 +113,17 @@ cp -R "$PACKAGES/udfkit" "$STAGE/Contents/Resources/python-packages/"
 cp -R "$PACKAGES/udfkit-0.1.0.dist-info" "$STAGE/Contents/Resources/python-packages/"
 cp backend/requirements.lock "$STAGE/Contents/Resources/backend/requirements.lock"
 cp THIRD_PARTY_NOTICES.md "$STAGE/Contents/Resources/THIRD_PARTY_NOTICES.md"
+if [ "$BUNDLE_RUNTIME" = 1 ]; then
+    # Preserve symlinks and executable permissions in the relocatable runtime.
+    ditto "$RUNTIME" "$STAGE/Contents/Resources/runtime"
+fi
 swift assets/branding/generate-icon.swift "$STAGE/Contents/Resources"
 # Never ship interpreter bytecode compiled during development; imports from a
 # signed bundle must not rely on, or try to replace, those cached files.
 find "$STAGE/Contents/Resources/python-packages" -type d -name __pycache__ -prune -exec rm -rf {} +
 find "$STAGE/Contents/Resources/python-packages" -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete
 
-cat > "$STAGE/Contents/Info.plist" <<'PLIST'
+cat > "$STAGE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -117,14 +133,29 @@ cat > "$STAGE/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>HomeVideoStudio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>HomeReel.icns</string>
-<key>CFBundleShortVersionString</key><string>0.16.0</string>
-<key>CFBundleVersion</key><string>16</string>
+<key>CFBundleShortVersionString</key><string>$VERSION</string>
+<key>CFBundleVersion</key><string>$BUILD</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
 
 chmod -R a+rX "$STAGE"
+if [ "$BUNDLE_RUNTIME" = 1 ]; then
+    # Sign nested executables and libraries before the enclosing app. Python
+    # extension modules have .so names, so detect Mach-O by file contents.
+    while IFS= read -r -d '' binary; do
+        if file -b "$binary" | grep -q 'Mach-O'; then
+            codesign --force --sign - --timestamp=none "$binary"
+            codesign --verify --strict "$binary"
+        fi
+    done < <(find "$STAGE/Contents/Resources/runtime" -type f -print0)
+    # Frameworks and nested apps, if present, must be signed after their code.
+    while IFS= read -r -d '' nested; do
+        codesign --force --sign - --timestamp=none "$nested"
+        codesign --verify --strict "$nested"
+    done < <(find "$STAGE/Contents/Resources/runtime" -depth -type d \( -name '*.framework' -o -name '*.app' \) -print0)
+fi
 codesign --force --sign - "$STAGE/Contents/MacOS/DiscWriteHelper"
 codesign --force --sign - "$STAGE"
 codesign --verify --deep --strict "$STAGE"

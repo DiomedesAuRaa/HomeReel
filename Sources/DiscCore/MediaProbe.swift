@@ -1,7 +1,25 @@
 import Foundation
 
 public enum ToolLocator {
+    /// A packaged runtime is authoritative when present. Development overrides
+    /// can select individual executables explicitly.
+    public static var bundledRuntime: URL? {
+        guard let root = Bundle.main.resourceURL?.appendingPathComponent("runtime", isDirectory: true),
+              FileManager.default.fileExists(atPath: root.path) else { return nil }
+        return root
+    }
+
     public static func find(_ name: String) -> URL? {
+        let overrideKey = ["ffmpeg": "DISCSTUDIO_FFMPEG", "ffprobe": "DISCSTUDIO_FFPROBE",
+                           "python3": "DISCSTUDIO_PYTHON"][name]
+        if let key = overrideKey, let path = ProcessInfo.processInfo.environment[key] {
+            let url = URL(fileURLWithPath: path)
+            return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil
+        }
+        if let runtime = bundledRuntime, ["python3", "ffmpeg", "ffprobe"].contains(name) {
+            let url = runtime.appendingPathComponent("bin", isDirectory: true).appendingPathComponent(name)
+            return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil
+        }
         let paths = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
             + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
         return paths.map { URL(fileURLWithPath: $0).appendingPathComponent(name) }

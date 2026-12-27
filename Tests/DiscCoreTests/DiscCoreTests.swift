@@ -125,6 +125,15 @@ final class DiscCoreTests {
             return false
         }
         XCTAssertEqual(actual.map(\.action), tours.map { .playTitle($0.id, 0) })
+        project.menuAppearance?.featuredHome = true
+        let featured = MenuGraph.make(project: project)
+        let home = featured.pages[0]
+        XCTAssertEqual(home.buttons.first?.action, .playTitle(movie.id, 0))
+        XCTAssertEqual(home.buttons.dropFirst().prefix(4).map(\.action), tours.prefix(4).map { .playTitle($0.id, 0) })
+        let layout = MenuRenderer.layout(page: home, project: project)
+        XCTAssertEqual(layout.first.map { $0.x * 2 + $0.width }, 1920)
+        XCTAssertEqual(layout.first?.buttonID, home.buttons.first?.id)
+        project.menuAppearance?.featuredHome = nil
         project.titles = [movie]
         XCTAssertEqual(MenuGraph.make(project: project).page(id: "home")?.buttons.map(\.label), ["Play 2026 Movie"])
     }

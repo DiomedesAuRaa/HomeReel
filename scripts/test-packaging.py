@@ -207,8 +207,8 @@ exit 0
     assert plist_value("CFBundleDisplayName") == "HomeReel"
     assert plist_value("CFBundleIdentifier") == "local.homevideostudio.app"
     assert plist_value("CFBundleExecutable") == "HomeVideoStudio"
-    assert plist_value("CFBundleShortVersionString") == "0.16.0"
-    assert plist_value("CFBundleVersion") == "16"
+    assert plist_value("CFBundleShortVersionString") == "0.17.0"
+    assert plist_value("CFBundleVersion") == "17"
     assert (new_app / "Contents/Resources/HomeReel.icns").read_bytes() == b"fake icns"
     assert (new_app / "Contents/Resources/THIRD_PARTY_NOTICES.md").read_text() == "fixture notices\n"
     assert len(strip_log.read_text().splitlines()) == 2, "both executables must be stripped"
@@ -224,7 +224,42 @@ exit 0
     assert "Checkout path remains" in leaked.stderr, leaked.stderr
     assert tree_digest(new_app) == before, "privacy failure changed the previous app"
     assert_no_app_staging(root)
-    return {"status": "passed", "legacy_migrated": True, "new_bundle_identity": "HomeReel 0.16.0"}
+    # The opt-in runtime is copied with permissions and symlinks preserved.
+    runtime = root / ".tools/runtime"
+    (runtime / "bin").mkdir(parents=True)
+    for tool in ("python3", "ffmpeg", "ffprobe"):
+        executable = runtime / "bin" / tool
+        executable.write_text("#!/bin/sh\nexit 0\n")
+        executable.chmod(0o755)
+    (runtime / "bin/python").symlink_to("python3")
+    (runtime / "lib").mkdir()
+    (runtime / "lib/libexample.dylib").write_bytes(b"fixture")
+    file_tool = fake_bin / "file"
+    file_tool.write_text('#!/bin/sh\ncase "$2" in *.dylib) echo "Mach-O fixture";; *) echo "data";; esac\n')
+    file_tool.chmod(0o755)
+    sign_log = case_root / "sign-log"
+    codesign.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$FAKE_SIGN_LOG"\nexit 0\n')
+    signed = subprocess.run(
+        ["bash", "scripts/build-app.sh"], cwd=root,
+        env=dict(env, HOMEREEL_BUNDLE_RUNTIME="1", HOMEREEL_VERSION="1.2.3",
+                 HOMEREEL_BUNDLE_BUILD="42", FAKE_SIGN_LOG=str(sign_log)),
+        text=True, capture_output=True, timeout=TIMEOUT_SECONDS,
+    )
+    assert signed.returncode == 0, signed.stdout + signed.stderr
+    bundled = new_app / "Contents/Resources/runtime"
+    assert (bundled / "bin/python").is_symlink()
+    assert os.access(bundled / "bin/python3", os.X_OK)
+    assert (bundled / "lib/libexample.dylib").read_bytes() == b"fixture"
+    assert plist_value("CFBundleShortVersionString") == "1.2.3"
+    assert plist_value("CFBundleVersion") == "42"
+    calls = sign_log.read_text().splitlines()
+    nested = next(i for i, call in enumerate(calls) if "--force" in call and "libexample.dylib" in call)
+    outer = next(i for i, call in enumerate(calls) if "--force" in call
+                 and "/.HomeReel.app.staging." in call and "/Contents/" not in call)
+    assert nested < outer, calls
+    assert_no_app_staging(root)
+    return {"status": "passed", "legacy_migrated": True, "bundled_runtime": True,
+            "version_override": True, "nested_signing": True}
 
 
 def wait_for_lock(lock: Path, process: subprocess.Popen, timeout: float = 4.0) -> None:

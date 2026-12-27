@@ -46,6 +46,18 @@ public enum MenuRenderer {
                                     width: 1680, height: 64)
             }
         }
+        if appearance?.featuredHome == true, page.id == "home" {
+            return page.buttons.enumerated().map { index, button in
+                if index == 0 {
+                    return MenuButtonPlacement(buttonID: button.id, x: 520, y: 220, width: 880, height: 430)
+                }
+                if index <= 4 {
+                    return MenuButtonPlacement(buttonID: button.id, x: 104 + (index - 1) * 436,
+                                               y: 704, width: 404, height: 245)
+                }
+                return MenuButtonPlacement(buttonID: button.id, x: 700, y: 971, width: 520, height: 56)
+            }
+        }
         let tileIDs = Set(page.buttons.filter { isGalleryTile($0) }.map(\.id))
         var tileIndex = 0
         var navIndex = 0

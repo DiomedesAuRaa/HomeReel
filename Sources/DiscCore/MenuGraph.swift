@@ -42,6 +42,21 @@ public struct MenuGraph: Equatable, Sendable {
                 pages.append(.init(id: "\(id)-\(page)", title: title, buttons: buttons))
             }
         }
+        if project.menuAppearance?.featuredHome == true, let movie = project.titles.first {
+            let extras = project.titles.dropFirst().map {
+                MenuButton(id: $0.id.uuidString, label: $0.name, action: .playTitle($0.id, 0))
+            }
+            var buttons = [MenuButton(id: "play", label: "Play \(movie.name)", action: .playTitle(movie.id, 0))]
+            buttons.append(contentsOf: extras.prefix(4))
+            if extras.count > 4 {
+                buttons.append(.init(id: "more-tours", label: "More Tours", action: .showPage("room-tours-0")))
+            }
+            pages.append(.init(id: "home", title: project.name, buttons: buttons))
+            if extras.count > 4 {
+                paginate(id: "room-tours", title: "More Tours", content: Array(extras.dropFirst(4)), back: "home")
+            }
+            return MenuGraph(pages: pages)
+        }
         if project.menuAppearance?.roomTours == true, let movie = project.titles.first {
             let tours = project.titles.dropFirst()
             var buttons = [MenuButton(id: "play", label: "Play \(movie.name)", action: .playTitle(movie.id, 0))]

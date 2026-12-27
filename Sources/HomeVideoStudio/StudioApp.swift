@@ -1118,7 +1118,7 @@ struct StudioView: View {
     @Environment(StudioStore.self) private var store
     @AppStorage("deleteISOAfterVerifiedBurn") private var deleteISOAfterVerifiedBurn = false
     @ViewState private var artworkRefreshTask: Task<Void, Never>?
-    var body: some View {
+    private var workspace: some View {
         HStack(spacing: 0) {
             sidebar.frame(width: 245)
             Divider()
@@ -1162,6 +1162,9 @@ struct StudioView: View {
                 }.padding(12)
             }
         }
+    }
+    private var presentedWorkspace: some View {
+        workspace
         .dropDestination(for: URL.self) { urls, _ in
             guard !store.showTemplates else { return false }
             return store.importVideos(urls: urls)
@@ -1194,6 +1197,9 @@ struct StudioView: View {
                 store.showYearlyBacklog = false
             }, onClose: { store.showYearlyBacklog = false })
         }
+    }
+    private var sessionWorkspace: some View {
+        presentedWorkspace
         .onChange(of: store.project) { _, _ in
             store.menuArtworkTask?.cancel()
             scheduleArtworkRefresh()
@@ -1212,6 +1218,10 @@ struct StudioView: View {
         .onChange(of: store.automaticPreparation) { _, _ in store.rememberSession() }
         .onChange(of: store.automaticCapacity) { _, _ in store.rememberSession() }
         .onChange(of: store.exportReceipt) { _, _ in store.rememberSession() }
+    }
+
+    var body: some View {
+        sessionWorkspace
         .onChange(of: store.chapterDrafts) { _, _ in store.scheduleRecoveryCheckpoint() }
         .onChange(of: store.slideshowDraft) { _, _ in store.scheduleRecoveryCheckpoint() }
         .onChange(of: store.slideshowPhotoDurationDrafts) { _, _ in store.scheduleRecoveryCheckpoint() }
@@ -1479,6 +1489,16 @@ struct StudioView: View {
                         }
                     }
 
+                    Toggle("Feature the first movie and show tours on the main menu", isOn: Binding(
+                        get: { store.menuAppearance.featuredHome == true },
+                        set: { enabled in
+                            store.updateMenuAppearance {
+                                $0.featuredHome = enabled ? true : nil
+                                if enabled { $0.layout = .sceneGallery }
+                            }
+                            store.resetMenu()
+                        }
+                    ))
                     Toggle("Group extra videos under Room Tours", isOn: Binding(
                         get: { store.menuAppearance.roomTours == true },
                         set: { enabled in

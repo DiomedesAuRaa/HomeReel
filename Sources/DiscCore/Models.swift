@@ -113,16 +113,18 @@ public struct MenuAppearance: Codable, Equatable, Sendable {
     public var motionStartSeconds: Double?
     public var motionDurationSeconds: Double?
     public var roomTours: Bool?
+    public var featuredHome: Bool?
     public init(layout: MenuLayoutStyle = .classic, backgroundImagePath: String? = nil,
                 accent: MenuAccent = .gold, titleFont: MenuTitleFont = .modern,
                 musicPath: String? = nil, motionVideoPath: String? = nil,
                 motionStartSeconds: Double? = nil, motionDurationSeconds: Double? = nil,
-                roomTours: Bool? = nil) {
+                roomTours: Bool? = nil, featuredHome: Bool? = nil) {
         self.layout = layout; self.backgroundImagePath = backgroundImagePath
         self.accent = accent; self.titleFont = titleFont; self.musicPath = musicPath
         self.motionVideoPath = motionVideoPath; self.motionStartSeconds = motionStartSeconds
         self.motionDurationSeconds = motionDurationSeconds
         self.roomTours = roomTours
+        self.featuredHome = featuredHome
     }
 }
 

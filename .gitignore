@@ -8,7 +8,6 @@ __pycache__/
 *.pyc
 
 # Local projects, notes, media, and release work
-/AGENTS.md
 /projects/
 /research/
 /docs/

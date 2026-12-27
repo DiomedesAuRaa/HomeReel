@@ -1,0 +1,88 @@
+name: Package and release HomeReel
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    # Explicit Apple silicon runner for the downloadable build.
+    runs-on: macos-15
+    timeout-minutes: 75
+    env:
+      HOMEREEL_VERSION: 0.17.${{ github.run_number }}
+      HOMEREEL_BUNDLE_BUILD: ${{ github.run_number }}
+      HOMEREEL_BUNDLE_RUNTIME: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the portable runtime
+        run: bash scripts/build-runtime.sh
+      - name: Set up authoring packages
+        env:
+          DISCSTUDIO_PYTHON: ${{ github.workspace }}/.tools/runtime/bin/python3
+        run: bash scripts/setup-authoring.sh
+      - name: Core checks
+        env:
+          DISCSTUDIO_PYTHON: ${{ github.workspace }}/.tools/runtime/bin/python3
+          DISCSTUDIO_FFMPEG: ${{ github.workspace }}/.tools/runtime/bin/ffmpeg
+          DISCSTUDIO_FFPROBE: ${{ github.workspace }}/.tools/runtime/bin/ffprobe
+        run: swift run discstudio-checks
+      - name: Package and test the bundled app
+        run: |
+          test "$(uname -m)" = arm64
+          bash scripts/build-app.sh
+          bash scripts/package-release.sh
+          mkdir "$RUNNER_TEMP/relocated"
+          ditto -x -k "dist/releases/HomeReel-${HOMEREEL_VERSION}-macOS-arm64.zip" "$RUNNER_TEMP/relocated"
+          bash scripts/check-bundled-runtime.sh "$RUNNER_TEMP/relocated/HomeReel.app"
+          swift build -c release --product discstudio
+          cli="$(swift build -c release --show-bin-path)/discstudio"
+          runtime="$RUNNER_TEMP/relocated/HomeReel.app/Contents/Resources"
+          PATH="$runtime/runtime/bin:/usr/bin:/bin" "$runtime/runtime/bin/python3" scripts/make-fixtures.py
+          mkdir "$RUNNER_TEMP/authoring-test"
+          export PATH=/usr/bin:/bin
+          export DISCSTUDIO_PYTHON="$runtime/runtime/bin/python3"
+          export DISCSTUDIO_FFMPEG="$runtime/runtime/bin/ffmpeg"
+          export DISCSTUDIO_FFPROBE="$runtime/runtime/bin/ffprobe"
+          export DISCSTUDIO_PACKAGES="$runtime/python-packages"
+          "$cli" create "$RUNNER_TEMP/authoring-test/test.homedisc" artifacts/fixtures/garden.mp4
+          "$cli" export "$RUNNER_TEMP/authoring-test/test.homedisc" "$RUNNER_TEMP/authoring-test"
+          cp .tools/HomeReel-runtime-sources.tar.gz dist/releases/
+          (cd dist/releases && shasum -a 256 HomeReel-runtime-sources.tar.gz > HomeReel-runtime-sources.tar.gz.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: dist/releases/*
+          if-no-files-found: error
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: 0.17.${{ github.run_number }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: release-files
+      - name: Verify and publish the release
+        run: |
+          cd release-files
+          sha256sum -c ./*.sha256
+          tag="v$VERSION"
+          if gh release view "$tag" --json isDraft --jq '.isDraft' > "$RUNNER_TEMP/draft"; then
+            if [ "$(cat "$RUNNER_TEMP/draft")" = false ]; then
+              echo "This workflow run has already published $tag."
+              exit 0
+            fi
+            test "$(gh release view "$tag" --json targetCommitish --jq '.targetCommitish')" = "$GITHUB_SHA"
+            gh release upload "$tag" ./* --clobber
+          else
+            gh release create "$tag" ./* --draft --target "$GITHUB_SHA" --title "HomeReel $VERSION" --generate-notes --notes "Apple silicon build with Python and FFmpeg included. Ad hoc signed and unnotarized. The ZIP and runtime source archive have separate SHA-256 files."
+          fi
+          gh release edit "$tag" --draft=false --latest

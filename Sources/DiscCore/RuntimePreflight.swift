@@ -51,8 +51,13 @@ public enum RuntimePreflight {
     private static let requiredFilters = ["scale", "pad", "setsar", "fps", "format", "apad", "anullsrc", "bwdif"]
 
     public static func check() async throws -> RuntimePreflightReport {
-        let override = ProcessInfo.processInfo.environment["DISCSTUDIO_PYTHON"].map { URL(fileURLWithPath: $0) }
-        let python = override ?? ["python3.14", "python3.13", "python3.12", "python3.11", "python3"].compactMap(ToolLocator.find).first
+        let hasPythonOverride = ProcessInfo.processInfo.environment["DISCSTUDIO_PYTHON"] != nil
+        let python: URL?
+        if hasPythonOverride || ToolLocator.bundledRuntime != nil {
+            python = ToolLocator.find("python3")
+        } else {
+            python = ["python3.14", "python3.13", "python3.12", "python3.11", "python3"].compactMap(ToolLocator.find).first
+        }
         let configuredPackages = ProcessInfo.processInfo.environment["DISCSTUDIO_PACKAGES"]
             .map { URL(fileURLWithPath: $0, isDirectory: true) }
         let tools = RuntimePreflightTools(
